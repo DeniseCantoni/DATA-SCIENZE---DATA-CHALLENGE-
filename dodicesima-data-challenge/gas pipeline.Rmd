@@ -1,0 +1,186 @@
+---
+title: "Dodicesima data challenge"
+author: "Denise Cantoni"
+date: "2026-11-25"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(xml2)
+library(dplyr)
+library(tidyverse)
+library(tidygraph)
+library(ggraph)
+library(igraph)
+```
+
+```{r}
+dati <- read_graph("gas.xml", format = "graphml")
+dati
+```
+
+## PRIMA DOMANDA
+
+On the gas network, compute and compare Katz centrality and power.
+
+```{r}
+grafo <- as_tbl_graph(dati)
+
+ggraph(grafo, layout = "in_circle") +
+  geom_edge_link(width = 0.5, alpha = 0.6) +
+  geom_node_point(size = 4, color = "steelblue") +
+  geom_node_text(aes(label = name), repel = TRUE, size = 3) +
+  theme_graph()
+```
+
+```{r}
+is_directed(dati)
+is_weighted(dati)
+
+A <- as_adjacency_matrix(dati, sparse = FALSE, attr = "weight")
+
+eig <- eigen(A)$values
+r <- max(abs(eig))
+alpha <- 0.85 / r
+
+katz <- alpha_centrality(dati, alpha = alpha)
+katz
+
+coords <- layout_in_circle(dati)
+plot(dati,
+     layout = coords,
+     vertex.size = 25,
+     vertex.color = "white",
+     vertex.label = round(katz, 1),
+     vertex.label.cex = 0.80,
+     edge.arrow.size = 0.4)
+```
+
+
+```{r}
+power = function(A, t) {
+  n = dim(A)[1];
+  # x_2k
+  x0 = rep(0, n);
+  # x_2k+1
+  x1 = rep(1, n);
+  # x_2k+2
+  x2 = rep(1, n);
+  diff = 1
+  eps = 1/10^t;
+  iter = 0;
+  while (diff > eps) {
+    x0 = x1;
+    x1 = x2;
+    x2 = (1/x2) %*% A;
+    diff = sum(abs(x2 - x0));
+    iter = iter + 1;
+  }
+  # it holds now: alpha x2 = (1/x2) A
+  alpha = ((1/x2) %*% A[,1]) / x2[1];
+  # hence sqrt(alpha) * x2 = (1/(sqrt(alpha) * x2)) A
+  x2 = sqrt(alpha) %*% x2;
+  return(list(vector = as.vector(x2), iter = iter))
+}
+  
+# Power centrality
+A = as_adjacency_matrix(dati, sparse=TRUE, attr="weight") 
+damping = 0.15 
+n = vcount(dati) 
+I = diag(damping, n) 
+Ad = A + I 
+power = power(Ad, 6)$vector 
+names(power) = V(dati)$name
+V(dati)$power = power
+
+power
+```
+
+```{r}
+# Top 5 nodi secondo Katz Centrality
+round(sort(katz, decreasing = TRUE)[1:10], 2)
+
+# Top 5 nodi secondo Power Centrality
+round(sort(power, decreasing = TRUE)[1:10], 2)
+```
+
+Dal confronto tra le due misure emerge che la Germania è il Paese più rilevante in entrambe le classifiche, con un valore di Katz Centrality pari a 11,63 e di Power Centrality pari a 18,56. Si osservano alcune differenze: la Katz Centrality attribuisce maggiore importanza a Paesi come Paesi Bassi, Repubblica Ceca, Belgio e Norvegia, mentre la Power Centrality evidenzia soprattutto l'Italia, la Slovacchia, la Turchia e la Spagna. Alcuni Paesi compaiono in entrambe le classifiche, anche se con posizioni differenti. In conclusione Katz Centrality evidenzia i Paesi più centrali nella struttura delle connessioni, mentre Power Centrality mette in risalto quelli che acquisiscono maggiore importanza attraverso le relazioni con gli altri nodi. Questo dimostra che un Paese molto centrale nella rete non è necessariamente anche molto potente, e viceversa.
+
+## SECODNA DOMANDA
+
+In particular, identify powerful contries that are not central and central countries that are not powerful.
+
+```{r}
+confronto <- tibble(
+  nodo = V(dati)$name,
+  Katz = as.numeric(katz),
+  Power = as.numeric(power)
+)
+
+# Powerful countries that are not central
+powerful_not_central <- confronto |>
+  filter(Power >= median(Power), Katz < median(Katz)) |>
+  arrange(desc(Power)) |>
+  select(nodo, Power, Katz)
+
+central_not_powerful <- confronto |>
+  filter(Katz >= median(Katz), Power < median(Power)) |>
+  arrange(desc(Katz)) |>
+  select(nodo, Katz, Power)
+
+central_not_powerful
+powerful_not_central
+```
+
+Dai risultati emerge che la Svizzera e la Danimarca sono Paesi con una Power Centrality relativamente elevata rispetto alla loro Katz Centrality, risultando quindi potenti ma meno centrali nella rete. Al contrario, la Lettonia e la Bulgaria presentano una Katz Centrality superiore alla Power Centrality, risultando più centrali che potenti. Questi risultati evidenziano che l'importanza di un Paese nella rete del gas non dipende necessariamente dalla sua capacità di esercitare potere sugli altri nodi
+
+## TERZA DOMANDA
+
+Moreover, plot the network with node size proportional to power and centrality and edge width proportional to gas flow.
+
+```{r}
+gas_tbl <- as_tbl_graph(dati) |>
+  activate(nodes) |>
+  mutate(centrality = as.numeric(katz))
+
+ggraph(gas_tbl, layout = "lgl") +
+  geom_edge_link(aes(width = weight), alpha = 0.5) +
+  geom_node_point(aes(size = centrality), color = "steelblue") +
+  geom_node_text(aes(label = name), repel = TRUE, size = 3) +
+  scale_edge_width(range = c(0.2, 2)) +
+  scale_size(range = c(2, 10)) +
+  labs(
+    title = "Rete del gas - Katz",
+    edge_width = "Flusso gas",
+    size = "Katz Centrality"
+  ) +
+  theme_graph()
+
+```
+
+Il grafico mostra la rete dove la grandezza dei cerchi indica la centralità di ciascun Paese e lo spessore delle linee l'intensità dei flussi. Germania e Repubblica Ceca sono i nodi principali più grandi, affiancate da altri Paesi come Paesi Bassi, Belgio, Norvegia, Francia, Austria, Slovacchia, Italia e Russia. I nodi con la Katz Centrality più elevata (come Germany, Czech Republic, Netherlands, Norway e Belgium) non solo concentrano gli archi con il peso maggiore ma formano anche numerosi triangoli e percorsi alternativi tra gli stessi vertici.
+
+```{r}
+gas_tbl <- as_tbl_graph(dati) |>
+  activate(nodes) |>
+  mutate(power = as.numeric(power))
+
+ggraph(gas_tbl, layout = "lgl") +
+  geom_edge_link(aes(width = weight), alpha = 0.5) +
+  geom_node_point(aes(size = power), color = "darkorange") +
+  geom_node_text(aes(label = name), repel = TRUE, size = 3) +
+  scale_edge_width(range = c(0.2, 2)) +
+  scale_size(range = c(2, 10)) +
+  labs(
+    title = "Rete del gas - Power",
+    edge_width = "Flusso gas",
+    size = "Power"
+  ) +
+  theme_graph()
+```
+
+Il grafico analizza la rete misurando attraverso la grandezza dei nodi l'indice di Power e tramite lo spessore delle linee l'intensità del Flusso gas. A livello strutturale, oltre a Germany — che rimane il nodo principale per dimensione e volume di flussi, spiccano Italy e altri nodi come Slovak Republic, Romania, Turkey, Spain e United Kingdom. Questi vertici acquisiscono un potere elevato perché fungono da passaggi obbligati verso nodi terminali o periferici. Al contrario, nodi inseriti in maglie molto fitte e ridondanti come Czech Republic o Austria, pur gestendo flussi intensi, appaiono ridimensionati perché i loro vicini dispongono di molteplici percorsi alternativi. 
