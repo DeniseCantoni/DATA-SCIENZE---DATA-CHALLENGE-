@@ -1,0 +1,124 @@
+---
+title: "data challenge 11"
+author: "Denise Cantoni"
+date: "2026-11-24"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(tidyverse) 
+library(tidygraph) 
+library(ggraph) 
+library(dplyr)
+library(igraph)
+library(corrplot)
+```
+
+```{r}
+nodes <- read.csv("dolphin_nodes.csv")
+edges <- read.csv("dolphin_edges.csv")
+```
+
+```{r}
+grafo = tbl_graph(nodes = nodes, edges = edges, directed = FALSE) 
+coords = layout_with_fr(grafo) * 2
+plot(grafo, layout=coords, vertex.size=8)
+
+```
+
+
+## PRIMA DOMANDA
+
+Are tied dolphins friends or lovers?
+
+```{r}
+nodes <- nodes |>
+  mutate(id = c(1:nrow(nodes)))
+
+dati <- 
+  left_join(edges, nodes, by = c("x" = "id")) |>
+  rename (name.from = name,
+          sex.from = sex,
+          from = x) |>
+  left_join(nodes, by = c("y" = "id")) |>
+  rename (name.to = name,
+          sex.to = sex,
+          to = y) |>
+  select(from, to, name.from, name.to, sex.from, sex.to)
+```
+
+
+```{r}
+friends <- dati |>
+  filter(sex.from == sex.to)
+
+lovers <- dati |>
+  filter(sex.from != sex.to)
+
+num_friends <- nrow(friends)
+num_lovers <- nrow(lovers)
+tot = num_friends + num_lovers
+perc_friends = num_friends*100/tot
+perc_lovers = num_lovers*100/tot
+
+cat("Il numero di coppie di amici delfini è:", num_friends, "quindi il", perc_friends, "%, mentre il numero di coppie dei delfini amanti è:", num_lovers, "quindi il ", perc_lovers, "%")
+```
+
+## SECONDA DOMANDA
+
+Compute degree, closeness, betweenness and PageRank on the network. Are female dolphins performing better than male ones on these metrics?
+
+```{r}
+grafo <- as.igraph(grafo)
+
+centralita <- nodes |>
+  mutate(
+    degree      = degree(grafo),
+    closeness   = closeness(grafo),
+    betweenness = betweenness(grafo),
+    pagerank    = page_rank(grafo)$vector
+  )
+
+```
+
+
+```{r}
+medie_centralita <- centralita |>
+  group_by(sex) |>
+  summarise(
+    media_grado = mean(degree),
+    media_closeness = mean(closeness),
+    media_betweenness = mean(betweenness),
+    media_pagerank = mean(pagerank)
+  )
+
+medie_centralita
+```
+
+
+```{r}
+cat("Mediamente le femmine hanno valori di centralità più alti in tutte le metriche calcolate")
+```
+
+## TERZA DOMANDA
+
+Study the correlation among the four centrality measures and visualize it with the corrplot package
+
+```{r}
+centralita2 <- centralita |>
+  select(-sex, -name, -id)
+
+correlazione2 <- cor(centralita2)
+correlazione2
+```
+
+
+```{r}
+corrplot(correlazione2, method = "ellipse")
+```
+
+Dal grafico si vede che le quattro metriche di centralità (degree, closeness, betweenness e pagerank) hanno tutte correlazioni positive tra loro: le ellissi sono inclinate verso l'alto a destra e colorate di blu, con valori che vanno da 0 a +1 sulla scala. La correlazione più forte sembra esserci tra degree e pagerank, visto che l'ellisse è molto stretta e di un blu scuro, quindi chi ha più collegamenti diretti tende ad avere anche un PageRank più alto. Anche con la closeness ci sono correlazioni positive piuttosto marcate, mentre il rapporto tra degree e betweenness appare minore, segno che avere tanti legami diretti non significa per forza fare da ponte tra più nodi. In generale le metriche vanno tutte nella stessa direzione, anche se colgono aspetti un po' diversi della centralità nelle reti.
