@@ -88,7 +88,6 @@ power = function(A, t) {
 }
   
 # Power centrality
-A = as_adjacency_matrix(dati, sparse=TRUE, attr="weight") 
 damping = 0.15 
 n = vcount(dati) 
 I = diag(damping, n) 
@@ -106,31 +105,30 @@ round(sort(katz, decreasing = TRUE)[1:10], 2)
 
 # Top 5 nodi secondo Power Centrality
 round(sort(power, decreasing = TRUE)[1:10], 2)
-```
 
-Dal confronto tra le due misure emerge che la Germania è il Paese più rilevante in entrambe le classifiche, con un valore di Katz Centrality pari a 11,63 e di Power Centrality pari a 18,56. Si osservano alcune differenze: la Katz Centrality attribuisce maggiore importanza a Paesi come Paesi Bassi, Repubblica Ceca, Belgio e Norvegia, mentre la Power Centrality evidenzia soprattutto l'Italia, la Slovacchia, la Turchia e la Spagna. Alcuni Paesi compaiono in entrambe le classifiche, anche se con posizioni differenti. In conclusione Katz Centrality evidenzia i Paesi più centrali nella struttura delle connessioni, mentre Power Centrality mette in risalto quelli che acquisiscono maggiore importanza attraverso le relazioni con gli altri nodi. Questo dimostra che un Paese molto centrale nella rete non è necessariamente anche molto potente, e viceversa.
-
-## SECODNA DOMANDA
-
-In particular, identify powerful contries that are not central and central countries that are not powerful.
-
-```{r}
 confronto <- tibble(
   nodo = V(dati)$name,
   Katz = as.numeric(katz),
   Power = as.numeric(power)
 )
+confronto
+```
 
-# Powerful countries that are not central
+Dal confronto tra le due misure emerge che la Germania è il Paese più rilevante in entrambe le classifiche, con un valore di Katz Centrality pari a 11,63 e di Power Centrality pari a 18,56. Si osservano alcune differenze: la Katz Centrality attribuisce maggiore importanza a Paesi come Paesi Bassi, Repubblica Ceca, Belgio e Norvegia, mentre la Power Centrality evidenzia soprattutto l'Italia, la Slovacchia, la Turchia e la Spagna. Alcuni Paesi compaiono in entrambe le classifiche, anche se con posizioni differenti. In conclusione Katz Centrality evidenzia i Paesi più centrali nella struttura delle connessioni, mentre Power Centrality mette in risalto quelli che acquisiscono maggiore importanza attraverso le relazioni con gli altri nodi. Questo dimostra che un Paese molto centrale nella rete non è necessariamente anche molto potente, e viceversa.
+
+## SECONDA DOMANDA
+
+In particular, identify powerful contries that are not central and central countries that are not powerful.
+
+```{r}
+
 powerful_not_central <- confronto |>
   filter(Power >= median(Power), Katz < median(Katz)) |>
-  arrange(desc(Power)) |>
-  select(nodo, Power, Katz)
+  arrange(desc(Power)) 
 
 central_not_powerful <- confronto |>
   filter(Katz >= median(Katz), Power < median(Power)) |>
-  arrange(desc(Katz)) |>
-  select(nodo, Katz, Power)
+  arrange(desc(Katz))
 
 central_not_powerful
 powerful_not_central
@@ -147,7 +145,7 @@ gas_tbl <- as_tbl_graph(dati) |>
   activate(nodes) |>
   mutate(centrality = as.numeric(katz))
 
-ggraph(gas_tbl, layout = "lgl") +
+ggraph(gas_tbl) +
   geom_edge_link(aes(width = weight), alpha = 0.5) +
   geom_node_point(aes(size = centrality), color = "steelblue") +
   geom_node_text(aes(label = name), repel = TRUE, size = 3) +
@@ -169,7 +167,7 @@ gas_tbl <- as_tbl_graph(dati) |>
   activate(nodes) |>
   mutate(power = as.numeric(power))
 
-ggraph(gas_tbl, layout = "lgl") +
+ggraph(gas_tbl) +
   geom_edge_link(aes(width = weight), alpha = 0.5) +
   geom_node_point(aes(size = power), color = "darkorange") +
   geom_node_text(aes(label = name), repel = TRUE, size = 3) +
