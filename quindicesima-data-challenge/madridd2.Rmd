@@ -1,0 +1,142 @@
+---
+title: "Data Chanllenge 15"
+author: "Denise Cantoni"
+date: "2026-12-12"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache=TRUE, fig.align='center', message = FALSE, warning = FALSE)
+```
+
+# Madrid train bombing network
+
+4 kinds of ties linking the individuals involved:
+
+Trust-friendship (contact, kinship, links in the telephone center).
+Ties to Al Qaeda and to Osama Bin Laden.
+Co-participation in training camps or wars.
+Co-participation in previous terrorist attacks (Sept 11, Casablanca).
+These four were added together providing a strength of connection index that ranges from 1 to 4.
+
+```{r}
+library(tidyverse) 
+library(igraph) 
+library(ggraph)
+```
+
+```{r}
+terroristi = read_csv("nodes.csv")
+terroristi
+legami = read_csv("ties.csv")
+legami
+```
+
+### domanda 1
+
+Use k-connected components to find the cohesive groups of terrorists. Highlight the cohesive groups in the graph
+
+Utilizza le componenti k-connesse per individuare i gruppi coesi di terroristi. Evidenzia i gruppi coesi nel grafo.
+
+```{r}
+g = graph_from_data_frame(legami, directed = FALSE, vertices = tibble(1:nrow(terroristi)))
+b = cohesive_blocks(g)
+print(b)
+
+plot_hierarchy(b)
+plot(b, g)
+```
+I gruppi più coesi sono il B-13 e B-14 e subito dopo il B-15
+
+```{r}
+bn = blocks(b)
+bg = graphs_from_cohesive_blocks(b, g)
+c = cohesion(b)
+h = bg[[which.max(c)]]
+plot(h,vertex.size = 3, vertex.label=NA)
+```
+
+```{r}
+coords = layout_nicely(g)
+giant = bn[[which.max(c)]]
+
+# Ordinare gli indici dei blocchi e prendere primi 3
+top3 <- order(c, decreasing = TRUE)[1:3]
+
+for (idx in top3) {
+  V(g)$color <- "white"
+  V(g)[bn[[idx]]]$color <- "black"
+  
+  plot(g,
+       layout = coords,
+       vertex.label = NA,
+       vertex.size = 5,
+       main = paste0("Blocco B-", idx, " (c = ", c[idx], ", n = ", length(bn[[idx]]), ")"))   #informazioni del titolo sul gruppo
+}
+
+```
+
+### domanda 2
+
+Apply different node removal strategies to stress the resilience of the network
+
+Applicare diverse strategie di rimozione dei nodi per mettere alla prova la resilienza della rete
+
+```{r}
+percolate = function(g, size, d) {
+  
+  giant = vector()
+  
+  # initial size of giant component
+  c = components(g)
+  giant[1] = max(c$csize)
+  
+  # find vital nodes
+  names(d) = 1:length(d)
+  d = sort(d, decreasing=TRUE)
+  vital = as.integer(names(d[1:size]))
+  
+  # compoute size of giant component after incremental removal 
+  for (i in 1:size) {
+    c = components(delete_vertices(g, vital[1:i]))
+    giant[i+1] = max(c$csize)
+  }
+  
+  return(giant)
+  
+}
+
+n <- vcount(g)
+size <- n/2  
+
+# random
+rand <- percolate(g, size = size, d = sample(V(g), size))
+
+# degree
+deg <- percolate(g, size = size, d = degree(g))
+
+# betweenness
+bet <- percolate(g, size = size, d = betweenness(g))
+
+# closeness
+clo <- percolate(g, size = size, d = closeness(g))
+
+#pagerank
+pr = percolate(g, size, d=page_rank(g)$vector)
+
+
+plot(0:size, deg, type = "l", col=1, 
+     xlab="Number of removed nodes", 
+     ylab="Size of giant component")
+lines(0:size, pr, col=2)
+lines(0:size, bet, col=3)
+lines(0:size, clo, col=4)
+lines(0:size, rand, col=5)
+lines(0:size, rep(vcount(g)/2, size+1), lty=2)
+legend(x = "bottomleft", 
+       legend = c("deg", "pr", "btw", "clo", "rand"), lty = 1, col = 1:5)
+```
+
+Il grafico mette in evidenza la robustezza di fronte ai guasti casuali ma un'elevata vulnerabilità agli attacchi mirati. Quando si rimuovono i nodi a caso (rand), la componente gigante si riduce in maniera graduale e si mantiene sopra la metà della dimensione iniziale. Al contrario, colpire i nodi più centrali per grado o PageRank provoca un crollo quasi immediato tra il quinto e il sesto nodo rimosso. La rimozione basata sulla betweenness ha un impatto iniziale più contenuto ma poi precipita fino a diventare la strategia più efficace nel frammentare la rete nel tratto finale. La closeness resiste invece più a lungo rispetto alle altre metriche 
+
+
