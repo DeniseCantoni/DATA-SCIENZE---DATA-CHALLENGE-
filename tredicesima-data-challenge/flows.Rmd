@@ -1,0 +1,190 @@
+---
+title: "data challenge 13"
+author: "Denise Cantoni"
+date: "2026-12-05"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library (tidyverse)
+library (igraph)
+library (ggraph)
+```
+
+```{r}
+# discipline names
+disc = scan("disciplines.txt", what = character(0), sep="\n")
+
+# number of disciplines
+ndisc = length(disc)
+
+# size of disciplines (number of papers)
+size_disc = scan("size.txt", what = numeric(0), sep="\n")
+
+# flow matrix: entry in position (i,j) are citations from i to j
+F= matrix(scan("flows.txt", what = numeric(0), sep=","), nrow = ndisc, ncol = ndisc) 
+rownames(F) = disc
+colnames(F) = disc
+```
+
+## Prima domanda
+
+What are the most self-citing disciplines? And the most cited ones?
+
+
+```{r}
+#autocitazioni
+autocitazioni = diag(F)
+out_degree = rowSums(F) - autocitazioni
+in_degree = colSums(F) - autocitazioni
+
+dati = tibble(discipline = disc, size = size_disc, autocitazioni, in_degree, out_degree) 
+dati
+```
+
+```{r}
+most_self_cited = filter(dati, autocitazioni == max(autocitazioni))
+most_in_degree = filter(dati, in_degree == max(in_degree))
+
+cat("La disciplina con il numero maggiore di autocitazioni è:", most_self_cited$discipline, "\n")
+
+dati |> arrange(-autocitazioni) |>
+  select(discipline, autocitazioni)
+
+cat("La disciplina che è stata citata maggiormente è:", most_in_degree$discipline, "\n")
+
+dati |> arrange(-in_degree) |>
+  select(discipline, in_degree)
+```
+
+##Seconda domanda
+
+Normalize the flows by comparing observed and expected flows (see note below)
+
+```{r}
+out_flow = rowSums(F)
+in_flow  = colSums(F)
+n    = sum(F)
+E = outer(out_flow, in_flow)/n
+
+#X-test
+X = (F-E)/sqrt(E)
+
+#G-test
+G = F*log(F/E)
+```
+
+## Terza domanda
+
+Visualize the normalized flow network using one of the tests
+
+```{r}
+diag(X) <- 0
+rownames(X) <- disc
+colnames(X) <- disc
+g <- graph_from_adjacency_matrix(X, mode = "directed", weighted = TRUE)
+
+graph_positivo <- ggraph(g, layout = "circle") +
+  geom_edge_link(
+    aes(width = weight, filter = weight > 0),
+    color = "darkgreen",
+    alpha = 0.7,
+    arrow = arrow(length = unit(2, "mm")),
+    end_cap = circle(2, "mm")
+  ) +
+  scale_edge_width(range = c(0.1, 2)) +
+  geom_node_point(size = 2,5, color = "orange") +
+  geom_node_text(aes(label = name), size = 2, repel = TRUE) +
+  labs(title = "Flussi positivi") +
+  theme_graph()
+
+graph_positivo
+
+
+graph_negativo <- ggraph(g, layout = "circle") +
+  geom_edge_link(
+    aes(width = abs(weight), filter = weight < 0),
+    color = "firebrick",
+    alpha = 0.5,
+    arrow = arrow(length = unit(2, "mm")),
+    end_cap = circle(3, "mm")
+  ) +
+  scale_edge_width(range = c(0.1, 2)) +
+  geom_node_point(size = 3, color = "steelblue") +
+  geom_node_text(aes(label = name), size = 2, repel = TRUE) +
+  labs(title = "Flussi negativi") +
+  theme_graph()
+graph_negativo
+```
+
+##Quarta domanda
+
+Discover the most interdisciplinary disciplines using Rao quadratic entropy
+
+```{r}
+similarity = function(g, type = "cosine", mode = "col") {
+  A = as_adjacency_matrix(g, attr="weight", sparse = FALSE)
+  if(mode == "row") {
+    A = t(A)
+  }
+  if(type == "cosine") {
+    euclidean = function(x) {sqrt(x %*% x)}
+    d = apply(A, 2, euclidean)
+    D = diag(1/d)
+    S = D %*% t(A) %*% A %*% D
+  }
+  if (type == "pearson") {
+    S = cor(A)
+  }
+  return(S)
+}
+
+shannon = function(p) {
+  x = p * log2(p)
+  x = replace(x, is.nan(x), 0)
+  return(-sum(x))
+}
+
+simpson = function(p) {
+  x = 1 - sum(p * p)
+  return(x)
+}
+
+rao = function(p, D) {
+  x = diag(p) %*% D %*% diag(p)
+  return(sum(c(x)))
+}
+
+heterogeneity = function(g, D, mode = "col") {
+  A = as_adjacency_matrix(g, attr = "weight", sparse = FALSE)
+  if (mode == "col") {
+    A = A %*% diag(1/colSums(A))
+    dim = 2 
+  } else {
+    A = diag(1/rowSums(A)) %*% A
+    dim = 1 
+  }
+  return(list(shannon = apply(A, dim, shannon), 
+              simpson = apply(A, dim, simpson), 
+              rao = apply(A, dim, rao, D)))
+}
+
+g2 = graph_from_adjacency_matrix(F, mode = "directed", weighted = TRUE)
+S <- similarity(g2, type = "cosine", mode = "row")
+D <- 1 - S
+het = heterogeneity(g2,D)
+
+rao_max <- tibble(
+  discipline = disc,
+  rao = het$rao) |>
+  arrange(-rao) |>
+  slice_head(n = 10)
+
+rao_max
+
+```
+
