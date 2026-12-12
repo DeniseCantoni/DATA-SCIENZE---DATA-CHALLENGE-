@@ -1,0 +1,133 @@
+---
+title: "data challenge 14"
+author: "Denise Cantoni"
+date: "2026-12-09"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(cache = TRUE, message = FALSE, warning = FALSE)
+```
+
+# Madrid train bombing network
+
+4 kinds of ties linking the individuals involved:
+
+Trust-friendship (contact, kinship, links in the telephone center).
+Ties to Al Qaeda and to Osama Bin Laden.
+Co-participation in training camps or wars.
+Co-participation in previous terrorist attacks (Sept 11, Casablanca).
+These four were added together providing a strength of connection index that ranges from 1 to 4.
+
+## Prima domanda
+
+Use similarity among pairs of terrorists to detect the most similar and most dissimilar individuals
+
+```{r}
+library(tidyverse) 
+library(igraph) 
+library(ggraph)
+```
+
+```{r}
+terroristi = read_csv("nodes.csv") 
+legami = read_csv("ties.csv")
+```
+
+```{r}
+grafo = graph_from_data_frame(legami, directed = FALSE, vertices = tibble(1:nrow(terroristi)))
+
+plot(
+  grafo,
+  layout = layout_with_fr(grafo), 
+  vertex.size = 6,
+  vertex.label = NA,   
+  edge.width = 0.8
+)
+```
+
+```{r}
+grafo = delete_vertices(grafo, which(degree(grafo) == 0))
+A <- as_adjacency_matrix(grafo, attr = "weight", sparse = FALSE)
+diag(A) <- 0
+rownames(A) <- colnames(A) <- V(grafo)$name
+S = cor(A)
+S = S + diag(-1, nrow(A))
+
+#similarità coseno
+norms <- sqrt(rowSums(A^2))
+sim_coseno <- (A %*% t(A)) / outer(norms, norms)
+sim_coseno[is.nan(sim_coseno)] <- 0
+diag(sim_coseno) <- NA
+
+#similarità pearson
+sim_pearson <- cor(t(A), method = "pearson", use = "pairwise.complete.obs")
+diag(sim_pearson) <- NA
+
+
+grafo2 = graph_from_adjacency_matrix(S, mode = "undirected", weighted = TRUE)
+
+similarità = as.tibble(as_data_frame(grafo2, what = "edges")) %>%
+rename(similarity = weight) %>%
+mutate(from = as.integer(from), to = as.integer(to), similarity = round(similarity, 3)) %>%
+left_join(terroristi, join_by(from == id)) %>%
+left_join(terroristi, join_by(to == id))
+```
+
+```{r}
+#nodi più simili
+similarità |>
+  arrange(-similarity)
+```
+
+
+```{r}
+#nodi più dissimili
+similarità |>
+  arrange(similarity)
+```
+
+
+## Seconda domanda
+
+Use clustering and dissimilarity as distance to discover the terrorist cells and highlight the cells in the terrorist network using different colors
+
+```{r}
+grafo3 <- grafo2
+E(grafo3)$weight <- pmax(E(grafo3)$weight, 0)
+grafo3 <- delete_edges(grafo3, which(E(grafo3)$weight == 0))
+
+c = cluster_leading_eigen(grafo3)
+m = modularity(c)
+l = length(c)
+s = sizes(c)
+member = membership(c)
+inter_crossing = crossing(c, grafo2)
+B = modularity_matrix(grafo2, member)
+
+cat("La modularità è:", m, "\n")
+cat("Il numero di comunità è:", l, "\n")
+cat("La dimensione delle comunità è:", s, "\n")
+cat("La membership dei nodi è:", member, "\n")
+
+plot(c, grafo3, layout=layout_with_fr(grafo3))
+
+```
+
+```{r}
+D = 1-S
+d = as.dist(D)
+cc = hclust(d, method = "average")
+clusters = cutree(cc, k=2)
+cell = as.factor(cutree(cc, k = 2))
+
+ggraph(grafo3) +
+geom_edge_link(aes(alpha = weight)) +
+geom_node_point(aes(color = cell)) +
+theme_graph()
+```
+
+```{r}
+plot(cc$height, type = "b")
+```
+
